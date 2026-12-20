@@ -1,0 +1,14 @@
+THE BIG BOY - install on Mac
+
+1. Copy "The Big Boy.component" to:
+   ~/Library/Audio/Plug-Ins/Components/
+   (optional) copy "The Big Boy.vst3" to:
+   ~/Library/Audio/Plug-Ins/VST3/
+
+2. The plugin is not notarised, so macOS may quarantine it. In Terminal run:
+   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/"The Big Boy.component"
+
+3. Open Logic Pro. If it doesn't show up, open Logic > Settings > Plug-in Manager,
+   find "Bleak Audio > The Big Boy" and click "Reset & Rescan Selection".
+
+It appears under Audio FX > Audio Units > Bleak Audio > The Big Boy (mono and stereo).
