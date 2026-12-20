@@ -15,6 +15,7 @@ namespace ParamIDs
     inline constexpr const char* output       = "output";
     inline constexpr const char* mix          = "mix";
     inline constexpr const char* oversampling = "oversampling";
+    inline const char* drive (int stage) { static const char* ids[] = { "drive1", "drive2", "drive3", "drive4" }; return ids[stage]; }
 }
 
 class BigBoyProcessor : public juce::AudioProcessor
@@ -100,6 +101,9 @@ private:
     std::atomic<float>* pOut   = nullptr;
     std::atomic<float>* pMix   = nullptr;
     std::atomic<float>* pOs    = nullptr;
+    std::array<std::atomic<float>*, 4> pDrive {};
+    std::array<float, 4> driveGainCur { { 1, 1, 1, 1 } }, makeupCur { { 1, 1, 1, 1 } };
+    static float makeupDb (int stage, float d);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BigBoyProcessor)
 };

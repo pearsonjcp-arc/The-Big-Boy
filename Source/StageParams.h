@@ -13,6 +13,10 @@ struct StageParams
     bool  twoClip; float drive1, bias1, limit1Pos, limit1Neg, hard1, interHpHz, interLpHz;
 };
 
+// Drive knob: -1..+1 (noon = 0 = the matched sound) maps to dB of extra gain into the clipper(s),
+// and makeupDb(d) = polynomial (highest power first) that keeps the level steady.
+struct DriveCal { float downDb, upDb; float makeup[7]; };
+
 static const StageParams kStages[4] =
 {
     // I Clean
@@ -23,4 +27,12 @@ static const StageParams kStages[4] =
     { 2.04372f, -0.00921346f, 0.172814f, 0.291477f, 2.56694f, 7.64702f, 0.611524f, 10.0f, 412.477f, -0.822954f, 0.2f, 30.0f, -2.56266f, 150.0f, -0.17041f, 0.497942f, 2037.88f, 0.393472f, 19031.0f, 0.4f, 2.68548f, 9000.0f, 0.0f, true, 4.29763f, -0.859311f, 0.05f, 2.23143f, 0.500102f, 10.0f, 21000.0f },
     // IV Filth
     { 5.18251f, -0.171161f, 0.0592192f, 0.276204f, 1.57313f, 5.52232f, -0.5577f, 19.7793f, 224.02f, -0.626004f, 0.2f, 30.0f, -2.00696f, 961.231f, -0.377717f, 5.0f, 7076.19f, -4.02571f, 21000.0f, 0.9f, -1.07519f, 9000.0f, 3.0f, false, 1.0f, 0.0f, 1.0f, 1.0f, 2.0f, 20.0f, 20000.0f },
+};
+
+static const DriveCal kDrive[4] =
+{
+    { 15.0f, 15.0f, { 0.189308f, 0.0582309f, -0.720708f, 0.338486f, 2.74964f, -12.6101f, 0.000215165f } },
+    { 15.0f, 15.0f, { -0.0827793f, 0.194979f, -0.1433f, -0.338017f, 2.80287f, -10.223f, -0.00105816f } },
+    { 20.0f, 12.0f, { 3.01856f, 0.516136f, -6.18905f, -1.65187f, 8.26353f, -8.86627f, 0.181811f } },
+    { 26.0f, 12.0f, { 1.69761f, 1.25834f, -3.35273f, -4.45017f, 8.19315f, -6.00527f, 0.170358f } },
 };

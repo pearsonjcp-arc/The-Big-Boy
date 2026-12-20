@@ -21,6 +21,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout BigBoyProcessor::createLayou
                                                       .withStringFromValueFunction ([] (float v, int) { return String (roundToInt (v)) + "%"; })));
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamIDs::oversampling, 1 }, "Oversampling",
                                                    StringArray { "1x", "2x", "4x", "8x" }, 1));
+    // one Drive per stage: -1..+1, noon (0) = the stage as matched to the references.
+    // Shown as 0-10 with 5 at noon.
+    const char* names[] = { "Drive I", "Drive II", "Drive III", "Drive IV" };
+    for (int i = 0; i < 4; ++i)
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { ParamIDs::drive (i), 1 }, names[i],
+                                                      NormalisableRange<float> (-1.0f, 1.0f, 0.001f), 0.0f,
+                                                      AudioParameterFloatAttributes()
+                                                          .withStringFromValueFunction ([] (float v, int) { return String ((v + 1.0f) * 5.0f, 1); })
+                                                          .withValueFromStringFunction ([] (const String& t) { return t.getFloatValue() / 5.0f - 1.0f; })));
     return l;
 }
 
@@ -37,9 +46,16 @@ BigBoyProcessor::BigBoyProcessor()
     pOut   = apvts.getRawParameterValue (ParamIDs::output);
     pMix   = apvts.getRawParameterValue (ParamIDs::mix);
     pOs    = apvts.getRawParameterValue (ParamIDs::oversampling);
+    for (int i = 0; i < 4; ++i) pDrive[(size_t) i] = apvts.getRawParameterValue (ParamIDs::drive (i));
 
     abStates[0] = apvts.copyState();
     abStates[1] = apvts.copyState();
+}
+
+float BigBoyProcessor::makeupDb (int s, float d)
+{
+    auto poly = [&] (float x) { float y = 0; for (float c : kDrive[s].makeup) y = y * x + c; return y; };
+    return poly (d) - poly (0.0f);   // exactly 0 dB at noon
 }
 
 bool BigBoyProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -106,6 +122,12 @@ void BigBoyProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     agGain = 1.0;
     agPrimed = false;
 
+    for (int i = 0; i < 4; ++i)
+    {
+        const float d = pDrive[(size_t) i]->load();
+        driveGainCur[(size_t) i] = juce::Decibels::decibelsToGain (d < 0.0f ? d * kDrive[i].downDb : d * kDrive[i].upDb);
+        makeupCur[(size_t) i] = juce::Decibels::decibelsToGain (makeupDb (i, d));
+    }
     curStage = prevStage = (int) pStage->load();
     fade = 1.0f;
     fadeStep = (float) (1.0 / (0.03 * sr));          // 30 ms stage crossfade
@@ -171,6 +193,15 @@ void BigBoyProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         }
         for (int ch = numOut; ch < maxCh; ++ch) dst.clear (ch, 0, n);
 
+        // Drive: extra gain into this stage's own clipper(s), ramped across the block,
+        // with the calibrated make-up so the knob changes harmonics rather than level
+        const float d   = pDrive[(size_t) s]->load();
+        const float dDb = d < 0.0f ? d * kDrive[s].downDb : d * kDrive[s].upDb;
+        const float gT  = juce::Decibels::decibelsToGain (dDb);
+        const float mT  = juce::Decibels::decibelsToGain (makeupDb (s, d));
+        const float g0  = driveGainCur[(size_t) s], m0 = makeupCur[(size_t) s];
+        driveGainCur[(size_t) s] = gT; makeupCur[(size_t) s] = mT;
+
         juce::dsp::AudioBlock<float> block (dst.getArrayOfWritePointers(), (size_t) maxCh, (size_t) n);
         auto& osm = *osBank[(size_t) s][(size_t) osIndex];
         auto up = osm.processSamplesUp (block);
@@ -178,24 +209,30 @@ void BigBoyProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         const auto& sh1 = firstShapers[(size_t) s];
         const auto& sp = kStages[s];
         const float drive = stageDrive[(size_t) s];
+        const size_t nUp = up.getNumSamples();
+        const float gStep = (gT - g0) / (float) nUp;
         for (size_t ch = 0; ch < (size_t) numOut; ++ch)
         {
             float* p = up.getChannelPointer (ch);
             auto& sc = stageCh[(size_t) s][ch];
-            if (sp.twoClip)
-                for (size_t i = 0; i < up.getNumSamples(); ++i)
-                    p[i] = sh.process (sc.interLp.process (sc.interHp.process (sh1.process (p[i] * sp.drive1))) * drive);
+            if (sp.twoClip)   // split the drive across both clippers
+                for (size_t i = 0; i < nUp; ++i)
+                {
+                    const float g = std::sqrt (g0 + gStep * (float) i);
+                    p[i] = sh.process (sc.interLp.process (sc.interHp.process (sh1.process (p[i] * sp.drive1 * g))) * drive * g);
+                }
             else
-                for (size_t i = 0; i < up.getNumSamples(); ++i) p[i] = sh.process (p[i] * drive);
+                for (size_t i = 0; i < nUp; ++i) p[i] = sh.process (p[i] * drive * (g0 + gStep * (float) i));
         }
         osm.processSamplesDown (block);
 
         const float g = stageOut[(size_t) s];
+        const float mStep = (mT - m0) / (float) n;
         for (int ch = 0; ch < numOut; ++ch)
         {
-            float* d = dst.getWritePointer (ch);
+            float* out = dst.getWritePointer (ch);
             auto& sc = stageCh[(size_t) s][(size_t) ch];
-            for (int i = 0; i < n; ++i) d[i] = sc.post (d[i]) * g;
+            for (int i = 0; i < n; ++i) out[i] = sc.post (out[i]) * g * (m0 + mStep * (float) i);
         }
     };
 

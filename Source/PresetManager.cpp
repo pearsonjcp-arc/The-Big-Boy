@@ -65,6 +65,7 @@ void PresetManager::load (int index)
         setParam (apvts, "autogain", f.autoGain ? 1.0f : 0.0f);
         setParam (apvts, "output",   f.output);
         setParam (apvts, "mix",      f.mix);
+        for (auto* id : { "drive1", "drive2", "drive3", "drive4" }) setParam (apvts, id, 0.0f);
     }
     else
     {
@@ -72,7 +73,7 @@ void PresetManager::load (int index)
         if (auto xml = juce::XmlDocument::parse (file))
         {
             auto tree = juce::ValueTree::fromXml (*xml);
-            for (auto* id : { "input", "stage", "autogain", "output", "mix" })
+            for (auto* id : { "input", "stage", "autogain", "output", "mix", "drive1", "drive2", "drive3", "drive4" })
             {
                 auto child = tree.getChildWithProperty ("id", id);
                 if (child.isValid()) setParam (apvts, id, (float) child.getProperty ("value"));
