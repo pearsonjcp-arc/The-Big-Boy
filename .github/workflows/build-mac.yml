@@ -1,0 +1,49 @@
+name: Build Mac plugin
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache JUCE download
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: juce-8.0.9-${{ runner.os }}
+
+      - name: Configure
+        run: cmake -B build -G Xcode
+
+      - name: Build AU + VST3 (universal)
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Collect and sign
+        run: |
+          mkdir -p dist
+          cp -R "build/TheBigBoy_artefacts/Release/AU/The Big Boy.component" dist/
+          cp -R "build/TheBigBoy_artefacts/Release/VST3/The Big Boy.vst3" dist/
+          codesign --force --deep --sign - "dist/The Big Boy.component"
+          codesign --force --deep --sign - "dist/The Big Boy.vst3"
+          cp INSTALL.txt dist/
+          cd dist && zip -qry "../TheBigBoy-mac.zip" .
+
+      - name: Validate AU
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "dist/The Big Boy.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 3
+          auval -v aufx Bgby Blka
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: TheBigBoy-mac
+          path: TheBigBoy-mac.zip
